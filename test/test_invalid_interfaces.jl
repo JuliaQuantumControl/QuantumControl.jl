@@ -116,6 +116,65 @@ get_control_deriv(::InvalidAmplitudeWrongDeriv, control) = nothing
 end
 
 
+# A static control derivative that can only be evaluated on a time grid, not
+# at a time `t`
+struct PWCOnlyDeriv
+    op::Matrix{ComplexF64}
+end
+
+get_controls(::PWCOnlyDeriv) = ()
+substitute(D::PWCOnlyDeriv, replacements) = D
+evaluate(D::PWCOnlyDeriv, tlist::Vector, n::Int; kwargs...) = D.op
+evaluate(D::PWCOnlyDeriv, t::Float64; kwargs...) =
+    error("A PWCOnlyDeriv cannot be evaluated at a time t")
+evaluate!(op, D::PWCOnlyDeriv, args...; kwargs...) = op
+
+# A valid generator (for piecewise-constant and time-continuous propagation)
+# whose control derivative is a `PWCOnlyDeriv`
+struct GeneratorWithPWCOnlyDeriv
+    H::QuantumPropagators.Generators.Generator
+end
+
+get_controls(G::GeneratorWithPWCOnlyDeriv) = get_controls(G.H)
+substitute(G::GeneratorWithPWCOnlyDeriv, replacements) =
+    GeneratorWithPWCOnlyDeriv(substitute(G.H, replacements))
+evaluate(G::GeneratorWithPWCOnlyDeriv, args...; kwargs...) =
+    evaluate(G.H, args...; kwargs...)
+evaluate!(op, G::GeneratorWithPWCOnlyDeriv, args...; kwargs...) =
+    evaluate!(op, G.H, args...; kwargs...)
+get_control_deriv(G::GeneratorWithPWCOnlyDeriv, control) =
+    (control in get_controls(G)) ? PWCOnlyDeriv(G.H.ops[2]) : nothing
+
+
+@testset "Control derivative for time-continuous propagation" begin
+
+    state = ComplexF64[1, 0, 0, 0]
+    tlist = collect(range(0, 10, length = 101))
+    H₀ = random_matrix(4; hermitian = true)
+    H₁ = random_matrix(4; hermitian = true)
+    ϵ(t) = sin(t)
+    generator = GeneratorWithPWCOnlyDeriv(hamiltonian(H₀, (H₁, ϵ)))
+
+    @test check_generator(generator; state, tlist)
+    @test QuantumPropagators.Interfaces.check_generator(
+        generator;
+        state,
+        tlist,
+        for_time_continuous = true
+    )
+
+    captured = IOCapture.capture(rethrow = Union{}, passthrough = false) do
+        check_generator(generator; state, tlist, for_time_continuous = true)
+    end
+    @test captured.value ≡ false
+    @test contains(
+        captured.output,
+        "PWCOnlyDeriv for control 1: `evaluate(generator, t)` must return a valid operator"
+    )
+
+end
+
+
 @testset "Invalid amplitudes" begin
 
     N = 5

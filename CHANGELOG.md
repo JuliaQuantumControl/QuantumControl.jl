@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+* Fixed: With `for_gradient_optimization=true`, `QuantumControl.Interfaces.check_generator` checked the control derivatives (`get_control_deriv`) only for piecewise-constant propagation, ignoring the keyword arguments `for_pwc` and `for_time_continuous`. A control derivative that could not be evaluated at a time `t`, as required for time-continuous propagation of the gradient (e.g., with QuantumGradientGenerators and an ODE solver), passed the check
+
 
 ## [v0.12.0] — 2026-11-27
 
