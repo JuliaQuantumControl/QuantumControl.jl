@@ -33,7 +33,8 @@ If `for_gradient_optimization`:
   `control` in `controls`.
 * [`get_control_deriv(generator, control)`](@ref get_control_deriv) must return
   an object that passes the less restrictive
-  [`QuantumPropagators.Interfaces.check_generator`](@ref) if `control` is in
+  [`QuantumPropagators.Interfaces.check_generator`](@ref) (with the same
+  `for_pwc` and `for_time_continuous`) if `control` is in
   `get_controls(generator)`. The controls in the derivative (if any) must be a
   subset of the controls in `generator.`
 * [`get_control_deriv(generator, control)`](@ref get_control_deriv) must return
@@ -145,6 +146,8 @@ function check_generator(
                     state,
                     tlist,
                     for_expval,
+                    for_pwc,
+                    for_time_continuous,
                     atol,
                     quiet,
                     _message_prefix = "On `deriv = get_control_deriv(generator, control)` of type $(typeof(deriv)) for control $i: ",
