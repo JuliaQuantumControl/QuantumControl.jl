@@ -36,7 +36,7 @@ pkg> add QuantumControl
 You will also want to install the [`QuantumPropagators` package][QuantumPropagators]
 
 ~~~
-pkg> add QuantumPropagator
+pkg> add QuantumPropagators
 ~~~
 
 to access a suitable dynamic solver for your problem (e.g. `using QuantumPropagators: Cheby`); as well as at least one package for a specific optimization method you are planning to use:
