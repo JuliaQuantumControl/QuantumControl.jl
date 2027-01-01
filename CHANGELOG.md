@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 * Fixed: With `for_gradient_optimization=true`, `QuantumControl.Interfaces.check_generator` checked the control derivatives (`get_control_deriv`) only for piecewise-constant propagation, ignoring the keyword arguments `for_pwc` and `for_time_continuous`. A control derivative that could not be evaluated at a time `t`, as required for time-continuous propagation of the gradient (e.g., with QuantumGradientGenerators and an ODE solver), passed the check
+* Fixed: `propagate_trajectory` passed the keyword arguments `storage`, `observables`, `show_progress`, and `callback` of `propagate` on to `init_prop`, and `init_prop_trajectory` did the same for the corresponding properties of a trajectory (`prop_storage`, `prop_callback`, …). A propagation method that does not ignore unknown keyword arguments then failed. In particular, `propagate_trajectories` failed for every ODE solver of OrdinaryDiffEq, since it always passes `storage`. These arguments are now used only for the propagation itself
 
 
 ## [v0.12.0] — 2026-11-27
