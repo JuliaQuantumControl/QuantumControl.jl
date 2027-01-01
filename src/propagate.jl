@@ -6,60 +6,92 @@
 
 using Logging
 import QuantumPropagators
+using QuantumPropagators: _StoreState
 using QuantumPropagators.Controls: substitute, get_controls
 # from conditionalthreads.jl: @threadsif
+
+
+# The keyword arguments of `QuantumPropagators.propagate` that `init_prop` does
+# not take. Anyone can implement a propagation method, so `init_prop` cannot
+# be expected to ignore keyword arguments that it does not know.
+const _PROPAGATE_ONLY_KWARGS = (:storage, :observables, :show_progress, :callback)
+
+
+# The value of the keyword argument `name` of `propagate` from the properties
+# of `traj` (e.g., `prop_storage` for `storage`). Later `prefixes` take
+# precedence.
+function _traj_propagate_kwarg(traj, prefixes, name, default)
+    value = default
+    for prefix in prefixes
+        key = Symbol(prefix * string(name))
+        if hasproperty(traj, key)
+            value = getproperty(traj, key)
+        end
+    end
+    return value
+end
 
 
 """Propagate a [`Trajectory`](@ref).
 
 ```julia
-propagate_trajectory(
+result = propagate_trajectory(
     traj,
     tlist;
     initial_state=traj.initial_state,
+    storage=nothing,
+    observables=<store state>,
+    show_progress=false,
+    callback=nothing,
     kwargs...
 )
 ```
 
-propagates `initial_state` under the dynamics described by `traj.generator`. It
+propagates `initial_state` under the dynamics described by `traj.generator`,
+and returns the propagated state, or the storage array for `storage=true`. It
 takes the same keyword arguments as [`QuantumPropagators.propagate`](@ref),
 with default values from any property of `traj` with a `prop_` prefix
 (`prop_method`, `prop_inplace`, `prop_callback`, …).
-See [`init_prop_trajectory`](@ref) for details.
 
 Note that `method` (a mandatory keyword argument in
 [`QuantumPropagators.propagate`](@ref)) must be specified, either as a property
 `prop_method` of the trajectory, or by passing a `method` keyword argument
 explicitly.
+
+# Arguments
+
+* `traj`: the [`Trajectory`](@ref) to propagate
+* `tlist`: the time grid
+* `initial_state`: the state at the beginning of the time grid
+* `storage`, `observables`, `show_progress`, `callback`: see
+  [`QuantumPropagators.propagate`](@ref). The defaults shown above apply if
+  `traj` does not have the corresponding property `prop_storage`,
+  `prop_observables`, `prop_show_progress`, or `prop_callback`. These control
+  the propagation itself, and are not passed to
+  [`QuantumPropagators.init_prop`](@ref)
+* `kwargs`: all other keyword arguments are passed to
+  [`init_prop_trajectory`](@ref), and from there to
+  [`QuantumPropagators.init_prop`](@ref)
 """
 function propagate_trajectory(
     traj,
     tlist;
     _prefixes = ["prop_"],
     initial_state = traj.initial_state,
+    storage = _traj_propagate_kwarg(traj, _prefixes, :storage, nothing),
+    observables = _traj_propagate_kwarg(traj, _prefixes, :observables, _StoreState()),
+    show_progress = _traj_propagate_kwarg(traj, _prefixes, :show_progress, false),
+    callback = _traj_propagate_kwarg(traj, _prefixes, :callback, nothing),
     kwargs...
 )
-
     propagator = init_prop_trajectory(traj, tlist; initial_state, kwargs...)
-
-    kwargs = Dict(kwargs...)
-    prop_kwargs = Dict{Symbol,Any}()
-    for name in (:storage, :observables, :show_progress, :callback)
-        for prefix in _prefixes
-            _traj_name = Symbol(prefix * string(name))
-            if hasproperty(traj, _traj_name)
-                prop_kwargs[name] = getproperty(traj, _traj_name)
-            end
-        end
-        if haskey(kwargs, name)
-            prop_kwargs[name] = kwargs[name]
-        end
-    end
-
-    @debug "propagate_trajectory: propagate(propagator, …) with kwargs=$(prop_kwargs)"
-
-    return QuantumPropagators.propagate(propagator; prop_kwargs...)
-
+    return QuantumPropagators.propagate(
+        propagator;
+        storage,
+        observables,
+        show_progress,
+        callback
+    )
 end
 
 
@@ -78,7 +110,7 @@ initializes a [`Propagator`](@ref QuantumPropagators.AbstractPropagator) for
 the propagation of the `initial_state` under the dynamics described by
 `traj.generator`.
 
-All keyword arguments are forwarded to [`QuantumPropagators.init_prop`](@ref),
+The keyword arguments are forwarded to [`QuantumPropagators.init_prop`](@ref),
 with default values from any property of `traj` with a `prop_` prefix. That is,
 the keyword arguments for the underlying [`QuantumPropagators.init_prop`](@ref)
 are determined as follows:
@@ -90,6 +122,10 @@ are determined as follows:
   `inplace=traj.prop_inplace`, etc.
 * Any explicit keyword argument to `init_prop_trajectory` overrides the values
   from the properties of `traj`.
+* The arguments `storage`, `observables`, `show_progress`, and `callback`
+  (e.g., from `traj.prop_callback`) belong to
+  [`QuantumPropagators.propagate`](@ref), not to `init_prop`, and are not
+  forwarded. See [`propagate_trajectory`](@ref).
 
 Note that the propagation `method` in particular must be specified, as it is a
 mandatory keyword argument in [`QuantumPropagators.propagate`](@ref)). Thus,
@@ -132,7 +168,8 @@ function init_prop_trajectory(
     # * `_kwargs_dict`: A dictionary Symbol => Any that collects the arguments
     #   for `init_prop`. This allows to keep a copy of those arguments,
     #   especially for arguments that cannot be obtained from the resulting
-    #   propagator, like the propagation callback.
+    #   propagator, like the propagation callback. It includes the
+    #   `_PROPAGATE_ONLY_KWARGS`, which are not passed to `init_prop`.
     #
     empty!(_kwargs_dict)
     for prefix in _prefixes
@@ -156,11 +193,12 @@ function init_prop_trajectory(
     end
     level = verbose ? Logging.Info : Logging.Debug
     @logmsg level _msg kwargs = _kwargs_dict
+    init_prop_kwargs = filter(kv -> kv.first ∉ _PROPAGATE_ONLY_KWARGS, _kwargs_dict)
     try
-        return init_prop(initial_state, traj.generator, tlist; verbose, _kwargs_dict...)
+        return init_prop(initial_state, traj.generator, tlist; verbose, init_prop_kwargs...)
     catch exception
         msg = "Cannot initialize propagation for trajectory"
-        @error msg exception kwargs = _kwargs_dict
+        @error msg exception kwargs = init_prop_kwargs
         rethrow()
     end
 end
